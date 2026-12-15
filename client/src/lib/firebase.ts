@@ -1,25 +1,31 @@
 import { initializeApp } from 'firebase/app';
 import { Auth, connectAuthEmulator, getAuth } from 'firebase/auth';
 
-function cleanEnv(val: string | undefined, fallback: string): string {
+function pickValid(val: string | undefined, pattern: RegExp, fallback: string): string {
   const cleaned = (val ?? '').trim().replace(/^["']|["']$/g, '');
-  if (!cleaned || cleaned.startsWith('your-')) return fallback;
-  return cleaned;
+  return pattern.test(cleaned) ? cleaned : fallback;
 }
 
 // Public Firebase Web App config (safe for browser bundles; backend secrets stay on server)
 const firebaseConfig = {
-  apiKey: cleanEnv(
+  apiKey: pickValid(
     import.meta.env.VITE_FIREBASE_API_KEY,
+    /^AIza[0-9A-Za-z_-]{35}$/,
     'AIzaSyDtAyJPKuyBGW625IpNFItGHSH8RgODVrw'
   ),
-  authDomain: cleanEnv(
+  authDomain: pickValid(
     import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    /^[a-z0-9-]+\.(firebaseapp\.com|web\.app)$/,
     'techlifa-crm.firebaseapp.com'
   ),
-  projectId: cleanEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID, 'techlifa-crm'),
-  appId: cleanEnv(
+  projectId: pickValid(
+    import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    /^[a-z0-9-]+$/,
+    'techlifa-crm'
+  ),
+  appId: pickValid(
     import.meta.env.VITE_FIREBASE_APP_ID,
+    /^1:\d+:web:[a-f0-9]+$/i,
     '1:988051473581:web:67a5b6dc10eb52d933b224'
   ),
 };
@@ -33,12 +39,17 @@ export function getClientAuth(): Auth | null {
     return null;
   }
   if (!authInstance) {
-    const app = initializeApp(firebaseConfig);
-    authInstance = getAuth(app);
-    if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') {
-      connectAuthEmulator(authInstance, 'http://127.0.0.1:9099', {
-        disableWarnings: true,
-      });
+    try {
+      const app = initializeApp(firebaseConfig);
+      authInstance = getAuth(app);
+      if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') {
+        connectAuthEmulator(authInstance, 'http://127.0.0.1:9099', {
+          disableWarnings: true,
+        });
+      }
+    } catch (err) {
+      console.error('Firebase initialization error:', err);
+      return null;
     }
   }
   return authInstance;
