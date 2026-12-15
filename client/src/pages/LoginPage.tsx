@@ -5,13 +5,6 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { isFirebaseConfigured } from '../lib/firebase';
 
-const TEAM_DEMO_ACCOUNTS = [
-  { name: 'Rohan Shukla', role: 'Founder / Super Admin', email: 'rohan@techlifa.com' },
-  { name: 'Atharv', role: 'Lead Gen & Cold Calling', email: 'atharv@techlifa.com' },
-  { name: 'Ayaan', role: 'Lead Gen & Outreach', email: 'ayaan@techlifa.com' },
-  { name: 'Ashwini Soni', role: 'Content & Client Comms', email: 'ashwini@techlifa.com' },
-];
-
 export function LoginPage() {
   const { login } = useAuth();
   const { showToast } = useToast();
@@ -153,28 +146,6 @@ export function LoginPage() {
                 {submitting ? 'Signing in...' : 'Sign In'}
               </button>
             </form>
-
-            <div className="mt-6 border-t border-[#E3E8E5] pt-5">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#718078]">
-                Quick-Fill Team Member
-              </p>
-              <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {TEAM_DEMO_ACCOUNTS.map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => {
-                      setEmail(acc.email);
-                      setPassword('Techlifa@2026');
-                    }}
-                    className="rounded-lg border border-[#E3E8E5] bg-[#F7F8F7] px-3 py-2 text-left transition-colors hover:border-[#145C43] hover:bg-white"
-                  >
-                    <p className="text-xs font-bold text-[#17231D]">{acc.name}</p>
-                    <p className="truncate text-[11px] text-[#718078]">{acc.role}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
         </div>
       </div>
