@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { Firestore } from 'firebase-admin/firestore';
+import * as XLSX from 'xlsx';
 import { LEAD_SOURCES, PIPELINE_STAGES, SERVICES_REQUIRED } from '../constants/crm.js';
 import { AuthUser } from '../middleware/auth.js';
 import { AppError } from '../utils/errors.js';
@@ -11,6 +12,23 @@ import {
 } from '../utils/normalize.js';
 import { writeAuditLog } from './auditService.js';
 import { notifySuperAdmins } from './notificationService.js';
+
+export type CrmImportField =
+  | 'businessName'
+  | 'contactPerson'
+  | 'phone'
+  | 'email'
+  | 'websiteUrl'
+  | 'businessCategory'
+  | 'businessLocation'
+  | 'leadSource'
+  | 'serviceRequired'
+  | 'estimatedBudget'
+  | 'assignedToInput'
+  | 'initialNotes'
+  | 'nextFollowUpAt';
+
+export type ColumnMapping = Partial<Record<CrmImportField, number | null>>;
 
 export interface ParsedImportRow {
   rowNumber: number;
@@ -42,61 +60,159 @@ export interface ImportRowEvaluation {
   message: string;
 }
 
-const HEADER_ALIASES: Record<string, keyof ParsedImportRow> = {
-  'business name': 'businessName',
-  business: 'businessName',
-  'company name': 'businessName',
-  company: 'businessName',
-  'contact person': 'contactPerson',
-  contact: 'contactPerson',
-  name: 'contactPerson',
-  'phone number': 'phone',
-  phone: 'phone',
-  mobile: 'phone',
-  'whatsapp': 'phone',
-  email: 'email',
-  'email address': 'email',
-  'website url': 'websiteUrl',
-  website: 'websiteUrl',
-  'business category': 'businessCategory',
-  category: 'businessCategory',
-  industry: 'businessCategory',
-  'business location': 'businessLocation',
-  location: 'businessLocation',
-  city: 'businessLocation',
-  'lead source': 'leadSource',
-  source: 'leadSource',
-  'service required': 'serviceRequired',
-  service: 'serviceRequired',
-  'estimated budget': 'estimatedBudget',
-  budget: 'estimatedBudget',
-  'deal value': 'estimatedBudget',
-  value: 'estimatedBudget',
-  'assigned employee': 'assignedToInput',
-  'assigned employee email': 'assignedToInput',
-  'assigned to': 'assignedToInput',
-  assignee: 'assignedToInput',
-  'initial notes': 'initialNotes',
-  notes: 'initialNotes',
-  'next follow-up date': 'nextFollowUpAt',
-  'next follow up': 'nextFollowUpAt',
-  'follow up date': 'nextFollowUpAt',
-};
+const FIELD_PATTERNS: Array<{ field: CrmImportField; exact: string[]; partial: string[] }> = [
+  {
+    field: 'businessName',
+    exact: ['business name', 'business', 'company name', 'company', 'firm', 'firm name', 'shop name', 'organization', 'org', 'enterprise', 'client', 'title', 'account name', 'lead name', 'party name'],
+    partial: ['business', 'company', 'firm', 'shop', 'store', 'clinic', 'enterprise', 'org', 'title', 'account', 'vendor', 'brand'],
+  },
+  {
+    field: 'contactPerson',
+    exact: ['contact person', 'contact name', 'person', 'owner', 'owner name', 'founder', 'director', 'manager', 'poc', 'customer name', 'client name', 'full name', 'first name', 'name'],
+    partial: ['contact person', 'contact name', 'owner', 'founder', 'director', 'manager', 'customer', 'poc', 'representative'],
+  },
+  {
+    field: 'phone',
+    exact: ['phone number', 'phone', 'mobile', 'mobile number', 'mob', 'mob no', 'contact no', 'contact number', 'tel', 'telephone', 'whatsapp', 'whatsapp number', 'wa', 'cell', 'ph', 'ph no', 'number', 'phone no'],
+    partial: ['phone', 'mobile', 'mob', 'whatsapp', 'tel', 'cell', 'call', 'contact no', 'ph no'],
+  },
+  {
+    field: 'email',
+    exact: ['email', 'email address', 'e-mail', 'mail', 'gmail', 'email id'],
+    partial: ['email', 'e-mail', 'mail'],
+  },
+  {
+    field: 'websiteUrl',
+    exact: ['website url', 'website', 'web', 'site', 'url', 'domain', 'web link', 'link'],
+    partial: ['website', 'domain', 'url', 'homepage'],
+  },
+  {
+    field: 'businessCategory',
+    exact: ['business category', 'category', 'industry', 'niche', 'segment', 'sector', 'vertical', 'type'],
+    partial: ['category', 'industry', 'niche', 'sector', 'segment', 'vertical'],
+  },
+  {
+    field: 'businessLocation',
+    exact: ['business location', 'location', 'city', 'address', 'area', 'state', 'place', 'region', 'locality', 'pincode', 'pin'],
+    partial: ['location', 'city', 'address', 'area', 'state', 'region', 'locality', 'town'],
+  },
+  {
+    field: 'leadSource',
+    exact: ['lead source', 'source', 'channel', 'platform', 'origin', 'medium', 'campaign', 'from'],
+    partial: ['source', 'channel', 'platform', 'campaign', 'origin'],
+  },
+  {
+    field: 'serviceRequired',
+    exact: ['service required', 'service', 'requirement', 'services', 'need', 'product', 'project', 'scope', 'looking for', 'interest'],
+    partial: ['service', 'requirement', 'looking for', 'scope', 'project', 'need'],
+  },
+  {
+    field: 'estimatedBudget',
+    exact: ['estimated budget', 'budget', 'deal value', 'value', 'amount', 'price', 'cost', 'estimate', 'worth', 'revenue'],
+    partial: ['budget', 'amount', 'price', 'value', 'cost', 'worth', 'estimate'],
+  },
+  {
+    field: 'assignedToInput',
+    exact: ['assigned employee email', 'assigned employee', 'assigned to', 'assignee', 'owner email', 'sales rep', 'employee', 'executive', 'staff'],
+    partial: ['assign', 'assignee', 'employee', 'executive', 'sales rep'],
+  },
+  {
+    field: 'initialNotes',
+    exact: ['initial notes', 'notes', 'note', 'remarks', 'remark', 'comments', 'comment', 'description', 'details', 'summary', 'feedback', 'info'],
+    partial: ['note', 'remark', 'comment', 'desc', 'detail', 'feedback', 'summary'],
+  },
+  {
+    field: 'nextFollowUpAt',
+    exact: ['next follow-up date', 'next follow up', 'follow up date', 'followup date', 'follow up', 'followup', 'callback', 'reminder', 'due date'],
+    partial: ['follow', 'callback', 'reminder', 'due'],
+  },
+];
 
-function matchEnumCaseInsensitive(val: string | null | undefined, allowed: readonly string[], fallback: string): string {
-  if (!val) return fallback;
-  const trimmed = val.trim().toLowerCase();
-  const found = allowed.find((a) => a.toLowerCase() === trimmed);
-  return found ?? fallback;
+function cleanCellValue(cell: unknown): string {
+  if (cell === null || cell === undefined) return '';
+  if (cell instanceof Date) return cell.toISOString();
+  if (typeof cell === 'number') {
+    if (!Number.isFinite(cell)) return '';
+    // Avoid scientific notation for 10+ digit phone numbers
+    return Number.isInteger(cell) ? String(cell) : String(cell);
+  }
+  return String(cell).trim();
 }
 
-function parseCsvLines(text: string): string[][] {
+function normalizePhoneCell(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^\d+(\.\d+)?e\+\d+$/i.test(trimmed)) {
+    const num = Number(trimmed);
+    if (Number.isFinite(num)) return String(Math.round(num));
+  }
+  return trimmed;
+}
+
+function fuzzyMatchSource(raw: string | null | undefined): string {
+  if (!raw) return 'Other';
+  const v = raw.trim().toLowerCase();
+  const exact = LEAD_SOURCES.find((s) => s.toLowerCase() === v);
+  if (exact) return exact;
+  if (v.includes('map') || v.includes('gmb') || v.includes('google')) return 'Google Maps';
+  if (v.includes('linked')) return 'LinkedIn';
+  if (v.includes('insta') || v.includes('ig')) return 'Instagram';
+  if (v.includes('fb') || v.includes('face')) return 'Facebook';
+  if (v.includes('ref')) return 'Referral';
+  if (v.includes('web') || v.includes('site') || v.includes('form')) return 'Website';
+  if (v.includes('cold') || v.includes('call') || v.includes('tele')) return 'Cold Calling';
+  if (v.includes('walk')) return 'Walk-in';
+  return 'Other';
+}
+
+function fuzzyMatchService(raw: string | null | undefined): string {
+  if (!raw) return 'Other';
+  const v = raw.trim().toLowerCase();
+  const exact = SERVICES_REQUIRED.find((s) => s.toLowerCase() === v);
+  if (exact) return exact;
+  if (v.includes('ecom') || v.includes('e-com') || v.includes('shopify') || v.includes('woo') || v.includes('store')) {
+    return 'E-commerce Website';
+  }
+  if (v.includes('mobile') || v.includes('app') && !v.includes('web app') || v.includes('android') || v.includes('ios') || v.includes('flutter')) {
+    return 'Mobile Application';
+  }
+  if (v.includes('redesign') || v.includes('revamp') || v.includes('re-design')) {
+    return 'Website Redesign';
+  }
+  if (v.includes('maint') || v.includes('amc') || v.includes('support') || v.includes('seo')) {
+    return 'Maintenance';
+  }
+  if (v.includes('web app') || v.includes('webapp') || v.includes('saas') || v.includes('portal') || v.includes('crm') || v.includes('erp') || v.includes('software')) {
+    return 'Web Application';
+  }
+  if (v.includes('web') || v.includes('site') || v.includes('landing')) {
+    return 'Business Website';
+  }
+  return 'Other';
+}
+
+function detectCsvDelimiter(text: string): string {
+  const firstLine = text.split(/\r?\n/)[0] ?? '';
+  const candidates = [',', ';', '\t', '|'];
+  let best = ',';
+  let bestCount = 0;
+  for (const delim of candidates) {
+    const count = firstLine.split(delim).length - 1;
+    if (count > bestCount) {
+      bestCount = count;
+      best = delim;
+    }
+  }
+  return best;
+}
+
+function parseDelimitedText(text: string): string[][] {
+  const clean = text.replace(/^\uFEFF/, '');
+  const delim = detectCsvDelimiter(clean);
   const rows: string[][] = [];
   let row: string[] = [];
   let current = '';
   let inQuotes = false;
 
-  const clean = text.replace(/^\uFEFF/, '');
   for (let i = 0; i < clean.length; i++) {
     const ch = clean[i];
     const next = clean[i + 1];
@@ -113,7 +229,7 @@ function parseCsvLines(text: string): string[][] {
     } else {
       if (ch === '"') {
         inQuotes = true;
-      } else if (ch === ',') {
+      } else if (ch === delim) {
         row.push(current.trim());
         current = '';
       } else if (ch === '\r' && next === '\n') {
@@ -141,110 +257,279 @@ function parseCsvLines(text: string): string[][] {
   return rows.filter((r) => r.some((cell) => cell.length > 0));
 }
 
-function mapTableToRows(table: string[][]): ParsedImportRow[] {
-  if (table.length < 2) {
-    throw new AppError(400, 'EMPTY_IMPORT_FILE', 'File must contain a header row and at least one data row');
-  }
+function findHeaderRowIndex(table: string[][]): number {
+  const scanLimit = Math.min(table.length, 8);
+  let bestIdx = 0;
+  let bestScore = -1;
 
-  const rawHeaders = table[0].map((h) => h.trim().toLowerCase().replace(/[_-]+/g, ' '));
-  const fieldByCol = rawHeaders.map((h) => HEADER_ALIASES[h] ?? null);
+  for (let r = 0; r < scanLimit; r++) {
+    const cells = table[r];
+    const nonEmpty = cells.filter((c) => c.trim().length > 0);
+    if (nonEmpty.length < 2) continue;
 
-  if (!fieldByCol.includes('businessName') || !fieldByCol.includes('phone')) {
-    throw new AppError(
-      400,
-      'MISSING_REQUIRED_COLUMNS',
-      'File must include "Business Name" and "Phone Number" columns'
-    );
-  }
-
-  const parsed: ParsedImportRow[] = [];
-  for (let i = 1; i < table.length; i++) {
-    const cells = table[i];
-    const record: Record<string, string> = {};
-    fieldByCol.forEach((field, colIdx) => {
-      if (field && cells[colIdx] !== undefined) {
-        record[field] = String(cells[colIdx]).trim();
+    let matchScore = nonEmpty.length;
+    for (const c of nonEmpty) {
+      const norm = c.toLowerCase().replace(/[_-]+/g, ' ').replace(/[^a-z0-9 ]/g, '').trim();
+      for (const fp of FIELD_PATTERNS) {
+        if (fp.exact.includes(norm) || fp.partial.some((p) => norm.includes(p))) {
+          matchScore += 5;
+          break;
+        }
       }
-    });
-
-    // Skip completely blank lines
-    if (!record.businessName && !record.phone && !record.email) continue;
-
-    const rawBudget = (record.estimatedBudget ?? '0').replace(/[^0-9.]/g, '');
-    let followUpIso: string | null = null;
-    if (record.nextFollowUpAt) {
-      const d = new Date(record.nextFollowUpAt);
-      if (!Number.isNaN(d.getTime())) followUpIso = d.toISOString();
     }
 
-    parsed.push({
-      rowNumber: i + 1,
-      businessName: record.businessName ?? '',
-      contactPerson: record.contactPerson || null,
-      phone: record.phone ?? '',
-      email: record.email || null,
-      websiteUrl: record.websiteUrl || null,
-      businessCategory: record.businessCategory || null,
-      businessLocation: record.businessLocation || null,
-      leadSource: matchEnumCaseInsensitive(record.leadSource, LEAD_SOURCES, 'Other'),
-      serviceRequired: matchEnumCaseInsensitive(record.serviceRequired, SERVICES_REQUIRED, 'Other'),
-      estimatedBudget: Number(rawBudget || 0) || 0,
-      assignedToInput: record.assignedToInput || null,
-      initialNotes: record.initialNotes || null,
-      nextFollowUpAt: followUpIso,
-    });
+    if (matchScore > bestScore) {
+      bestScore = matchScore;
+      bestIdx = r;
+    }
   }
 
-  if (parsed.length === 0) {
-    throw new AppError(400, 'NO_DATA_ROWS', 'No lead rows found in the uploaded file');
-  }
-
-  if (parsed.length > 500) {
-    throw new AppError(400, 'IMPORT_LIMIT_EXCEEDED', 'Maximum 500 leads can be imported per file');
-  }
-
-  return parsed;
+  return bestIdx;
 }
 
-export async function parseImportFile(
+export function autoDetectColumnMapping(headers: string[], dataRows: string[][]): ColumnMapping {
+  const mapping: ColumnMapping = {};
+  const usedCols = new Set<number>();
+
+  const normHeaders = headers.map((h) =>
+    h.toLowerCase().replace(/[_-]+/g, ' ').replace(/[^a-z0-9 ]/g, '').trim()
+  );
+
+  // Pass 1: Exact header match
+  for (const fp of FIELD_PATTERNS) {
+    const idx = normHeaders.findIndex((h, i) => !usedCols.has(i) && fp.exact.includes(h));
+    if (idx !== -1) {
+      mapping[fp.field] = idx;
+      usedCols.add(idx);
+    }
+  }
+
+  // Pass 2: Partial header match
+  for (const fp of FIELD_PATTERNS) {
+    if (mapping[fp.field] !== undefined) continue;
+    const idx = normHeaders.findIndex(
+      (h, i) => !usedCols.has(i) && fp.partial.some((p) => h.includes(p))
+    );
+    if (idx !== -1) {
+      mapping[fp.field] = idx;
+      usedCols.add(idx);
+    }
+  }
+
+  // Pass 3: Content-based inference for phone, email, website, businessName
+  const sample = dataRows.slice(0, 12);
+  if (sample.length > 0) {
+    if (mapping.phone === undefined) {
+      let bestCol = -1;
+      let bestHits = 0;
+      for (let c = 0; c < headers.length; c++) {
+        if (usedCols.has(c)) continue;
+        const vals = sample.map((r) => normalizePhoneCell(r[c] ?? '')).filter(Boolean);
+        const hits = vals.filter((v) => {
+          const digits = v.replace(/\D/g, '');
+          return digits.length >= 7 && digits.length <= 15 && !v.includes('@') && !v.includes('http');
+        }).length;
+        if (hits > bestHits && hits >= Math.ceil(vals.length * 0.4)) {
+          bestHits = hits;
+          bestCol = c;
+        }
+      }
+      if (bestCol !== -1) {
+        mapping.phone = bestCol;
+        usedCols.add(bestCol);
+      }
+    }
+
+    if (mapping.email === undefined) {
+      for (let c = 0; c < headers.length; c++) {
+        if (usedCols.has(c)) continue;
+        const vals = sample.map((r) => (r[c] ?? '').trim()).filter(Boolean);
+        const hits = vals.filter((v) => v.includes('@') && v.includes('.')).length;
+        if (vals.length > 0 && hits >= Math.ceil(vals.length * 0.4)) {
+          mapping.email = c;
+          usedCols.add(c);
+          break;
+        }
+      }
+    }
+
+    if (mapping.websiteUrl === undefined) {
+      for (let c = 0; c < headers.length; c++) {
+        if (usedCols.has(c)) continue;
+        const vals = sample.map((r) => (r[c] ?? '').trim().toLowerCase()).filter(Boolean);
+        const hits = vals.filter((v) => v.startsWith('http') || v.startsWith('www.')).length;
+        if (vals.length > 0 && hits >= Math.ceil(vals.length * 0.4)) {
+          mapping.websiteUrl = c;
+          usedCols.add(c);
+          break;
+        }
+      }
+    }
+
+    if (mapping.businessName === undefined) {
+      // Fallback: if contactPerson captured "Name", promote it or pick first unused text column
+      const firstTextCol = headers.findIndex((_, c) => !usedCols.has(c));
+      if (firstTextCol !== -1) {
+        mapping.businessName = firstTextCol;
+        usedCols.add(firstTextCol);
+      } else if (mapping.contactPerson !== undefined) {
+        mapping.businessName = mapping.contactPerson;
+        delete mapping.contactPerson;
+      }
+    }
+  }
+
+  return mapping;
+}
+
+export async function parseAnySpreadsheet(
   fileName: string,
   fileBase64: string
-): Promise<ParsedImportRow[]> {
+): Promise<{ headers: string[]; dataRows: string[][] }> {
   const buf = Buffer.from(fileBase64, 'base64');
   const lower = fileName.toLowerCase();
 
-  if (lower.endsWith('.csv')) {
-    const table = parseCsvLines(buf.toString('utf8'));
-    return mapTableToRows(table);
+  let rawTable: string[][] = [];
+
+  if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
+    rawTable = parseDelimitedText(buf.toString('utf8'));
+  } else {
+    // Handles .xlsx, .xls, .xlsm, .xlsb, .ods, and fallback formats via SheetJS
+    try {
+      const wb = XLSX.read(buf, { type: 'buffer', cellDates: true, raw: false });
+      const firstSheetName = wb.SheetNames[0];
+      if (!firstSheetName) {
+        throw new AppError(400, 'INVALID_EXCEL', 'Spreadsheet contains no worksheets');
+      }
+      const sheet = wb.Sheets[firstSheetName];
+      const matrix = XLSX.utils.sheet_to_json<Array<unknown>>(sheet, {
+        header: 1,
+        defval: '',
+        blankrows: false,
+      });
+      rawTable = matrix
+        .map((row) => row.map(cleanCellValue))
+        .filter((row) => row.some((c) => c.length > 0));
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      // Fallback to text/delimited parser if an .xls file is actually HTML/CSV
+      const asText = buf.toString('utf8');
+      rawTable = parseDelimitedText(asText);
+    }
   }
 
-  if (lower.endsWith('.xlsx')) {
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(buf as unknown as ExcelJS.Buffer);
-    const sheet = workbook.worksheets[0];
-    if (!sheet) {
-      throw new AppError(400, 'INVALID_EXCEL', 'Excel file contains no worksheets');
+  if (rawTable.length < 2) {
+    throw new AppError(
+      400,
+      'EMPTY_IMPORT_FILE',
+      'File must contain a header row and at least one data row'
+    );
+  }
+
+  const headerIdx = findHeaderRowIndex(rawTable);
+  const maxCols = Math.max(...rawTable.slice(headerIdx).map((r) => r.length));
+  const rawHeaders = rawTable[headerIdx];
+
+  const headers: string[] = [];
+  for (let c = 0; c < maxCols; c++) {
+    const label = (rawHeaders[c] ?? '').trim();
+    headers.push(label || `Column ${c + 1}`);
+  }
+
+  const dataRows = rawTable
+    .slice(headerIdx + 1)
+    .map((row) => {
+      const padded = [...row];
+      while (padded.length < maxCols) padded.push('');
+      return padded.slice(0, maxCols);
+    })
+    .filter((row) => row.some((c) => c.trim().length > 0));
+
+  if (dataRows.length === 0) {
+    throw new AppError(400, 'NO_DATA_ROWS', 'No lead data rows found in the uploaded file');
+  }
+  if (dataRows.length > 500) {
+    throw new AppError(400, 'IMPORT_LIMIT_EXCEEDED', 'Maximum 500 leads can be imported per file');
+  }
+
+  return { headers, dataRows };
+}
+
+function buildRowsFromMapping(
+  headers: string[],
+  dataRows: string[][],
+  mapping: ColumnMapping,
+  includeExtraColumnsAsNotes: boolean
+): ParsedImportRow[] {
+  const mappedIndices = new Set<number>(
+    Object.values(mapping).filter((v): v is number => typeof v === 'number' && v >= 0)
+  );
+
+  const getCell = (row: string[], field: CrmImportField): string => {
+    const idx = mapping[field];
+    if (typeof idx !== 'number' || idx < 0 || idx >= row.length) return '';
+    return (row[idx] ?? '').trim();
+  };
+
+  return dataRows.map((row, idx) => {
+    const contactPerson = getCell(row, 'contactPerson') || null;
+    const rawBusiness = getCell(row, 'businessName');
+    const businessName = rawBusiness || contactPerson || '';
+    const phone = normalizePhoneCell(getCell(row, 'phone'));
+    const email = getCell(row, 'email') || null;
+    const rawSource = getCell(row, 'leadSource');
+    const rawService = getCell(row, 'serviceRequired');
+    const rawBudget = getCell(row, 'estimatedBudget').replace(/[^0-9.]/g, '');
+
+    let followUpIso: string | null = null;
+    const rawFollowUp = getCell(row, 'nextFollowUpAt');
+    if (rawFollowUp) {
+      const d = new Date(rawFollowUp);
+      if (!Number.isNaN(d.getTime())) followUpIso = d.toISOString();
     }
 
-    const table: string[][] = [];
-    sheet.eachRow({ includeEmpty: false }, (row) => {
-      const vals = row.values as Array<unknown>;
-      // ExcelJS row.values is 1-indexed
-      const rowStrings = vals.slice(1).map((cell) => {
-        if (cell === null || cell === undefined) return '';
-        if (cell instanceof Date) return cell.toISOString();
-        if (typeof cell === 'object' && 'text' in (cell as Record<string, unknown>)) {
-          return String((cell as { text: unknown }).text ?? '');
-        }
-        return String(cell).trim();
-      });
-      table.push(rowStrings);
-    });
+    const noteParts: string[] = [];
+    const baseNotes = getCell(row, 'initialNotes');
+    if (baseNotes) noteParts.push(baseNotes);
 
-    return mapTableToRows(table);
-  }
+    const matchedSource = fuzzyMatchSource(rawSource);
+    if (rawSource && matchedSource === 'Other' && rawSource.toLowerCase() !== 'other') {
+      noteParts.push(`Original Source: ${rawSource}`);
+    }
+    const matchedService = fuzzyMatchService(rawService);
+    if (rawService && matchedService === 'Other' && rawService.toLowerCase() !== 'other') {
+      noteParts.push(`Original Service: ${rawService}`);
+    }
 
-  throw new AppError(400, 'UNSUPPORTED_FILE', 'Please upload a .csv or .xlsx Excel file');
+    if (includeExtraColumnsAsNotes) {
+      const extras: string[] = [];
+      for (let c = 0; c < headers.length; c++) {
+        if (mappedIndices.has(c)) continue;
+        const val = (row[c] ?? '').trim();
+        if (val) extras.push(`${headers[c]}: ${val}`);
+      }
+      if (extras.length > 0) {
+        noteParts.push(extras.join(' | '));
+      }
+    }
+
+    return {
+      rowNumber: idx + 2,
+      businessName,
+      contactPerson,
+      phone,
+      email,
+      websiteUrl: getCell(row, 'websiteUrl') || null,
+      businessCategory: getCell(row, 'businessCategory') || null,
+      businessLocation: getCell(row, 'businessLocation') || null,
+      leadSource: matchedSource,
+      serviceRequired: matchedService,
+      estimatedBudget: Number(rawBudget || 0) || 0,
+      assignedToInput: getCell(row, 'assignedToInput') || null,
+      initialNotes: noteParts.length > 0 ? noteParts.join(' • ') : null,
+      nextFollowUpAt: followUpIso,
+    };
+  });
 }
 
 export async function processBulkLeadImport(
@@ -254,12 +539,25 @@ export async function processBulkLeadImport(
     fileName: string;
     fileBase64: string;
     dryRun: boolean;
+    columnMapping?: ColumnMapping;
+    includeExtraColumnsAsNotes?: boolean;
     overrideDuplicates?: boolean;
     duplicateOverrideReason?: string | null;
   },
   ipAddress?: string
 ) {
-  const rows = await parseImportFile(input.fileName, input.fileBase64);
+  const { headers, dataRows } = await parseAnySpreadsheet(input.fileName, input.fileBase64);
+  const effectiveMapping: ColumnMapping =
+    input.columnMapping && Object.keys(input.columnMapping).length > 0
+      ? input.columnMapping
+      : autoDetectColumnMapping(headers, dataRows);
+
+  const rows = buildRowsFromMapping(
+    headers,
+    dataRows,
+    effectiveMapping,
+    input.includeExtraColumnsAsNotes ?? true
+  );
 
   if (!input.dryRun && input.overrideDuplicates) {
     if (actor.role !== 'SUPER_ADMIN') {
@@ -274,7 +572,6 @@ export async function processBulkLeadImport(
     }
   }
 
-  // Fetch existing normalized phones/emails & active users once for fast O(1) validation
   const [existingLeadsSnap, usersSnap] = await Promise.all([
     db.collection('leads').get(),
     db.collection('users').where('is_active', '==', true).get(),
@@ -334,7 +631,7 @@ export async function processBulkLeadImport(
         estimatedBudget: row.estimatedBudget,
         assignedToName: assigneeName,
         status: 'ERROR',
-        message: 'Business Name must be at least 2 characters',
+        message: 'Business Name is missing (map Business Name column)',
       });
       continue;
     }
@@ -350,7 +647,7 @@ export async function processBulkLeadImport(
         estimatedBudget: row.estimatedBudget,
         assignedToName: assigneeName,
         status: 'ERROR',
-        message: 'Phone Number must contain at least 7 digits',
+        message: 'Phone Number is missing or < 7 digits (map Phone column)',
       });
       continue;
     }
@@ -410,7 +707,14 @@ export async function processBulkLeadImport(
   };
 
   if (input.dryRun) {
-    return { dryRun: true, summary, rows: evaluations };
+    return {
+      dryRun: true,
+      headers,
+      mapping: effectiveMapping,
+      sampleRows: dataRows.slice(0, 3),
+      summary,
+      rows: evaluations,
+    };
   }
 
   if (rowsToInsert.length === 0) {
@@ -420,7 +724,6 @@ export async function processBulkLeadImport(
   const newStage = PIPELINE_STAGES.find((s) => s.slug === 'new')!;
   const now = nowUtcIso();
 
-  // Reserve sequential TL-00001 IDs atomically
   const startSeq = await db.runTransaction(async (tx) => {
     const counterRef = db.collection('counters').doc('leads');
     const snap = await tx.get(counterRef);
@@ -429,7 +732,6 @@ export async function processBulkLeadImport(
     return current + 1;
   });
 
-  // Firestore batch supports up to 500 writes per batch; each lead writes 3-4 docs, so chunk by 100 leads
   const createdLeadCodes: string[] = [];
   for (let offset = 0; offset < rowsToInsert.length; offset += 100) {
     const chunk = rowsToInsert.slice(offset, offset + 100);
@@ -577,6 +879,8 @@ export async function processBulkLeadImport(
     dryRun: false,
     importedCount: rowsToInsert.length,
     leadCodes: createdLeadCodes,
+    headers,
+    mapping: effectiveMapping,
     summary,
     rows: evaluations,
   };

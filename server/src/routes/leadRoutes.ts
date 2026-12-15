@@ -231,6 +231,10 @@ const importSchema = z.object({
   fileName: z.string().min(1, 'File name is required'),
   fileBase64: z.string().min(1, 'File content is required'),
   dryRun: z.boolean().default(true),
+  columnMapping: z
+    .record(z.union([z.number().int().min(0), z.null()]))
+    .optional(),
+  includeExtraColumnsAsNotes: z.boolean().optional(),
   overrideDuplicates: z.boolean().optional(),
   duplicateOverrideReason: z.string().trim().optional().nullable(),
 });

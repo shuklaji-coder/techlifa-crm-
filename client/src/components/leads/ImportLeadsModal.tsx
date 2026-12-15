@@ -3,8 +3,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   FileSpreadsheet,
+  SlidersHorizontal,
   Upload,
   X,
   XCircle,
@@ -13,6 +16,23 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { apiFetch, downloadFile } from '../../lib/api';
 import { formatInr } from '../../lib/format';
+
+type CrmFieldKey =
+  | 'businessName'
+  | 'phone'
+  | 'contactPerson'
+  | 'email'
+  | 'businessLocation'
+  | 'leadSource'
+  | 'serviceRequired'
+  | 'estimatedBudget'
+  | 'initialNotes'
+  | 'websiteUrl'
+  | 'businessCategory'
+  | 'nextFollowUpAt'
+  | 'assignedToInput';
+
+type ColumnMapping = Partial<Record<CrmFieldKey, number | null>>;
 
 interface ImportRowPreview {
   rowNumber: number;
@@ -31,6 +51,9 @@ interface ImportResponse {
   dryRun: boolean;
   importedCount?: number;
   leadCodes?: string[];
+  headers?: string[];
+  mapping?: ColumnMapping;
+  sampleRows?: string[][];
   summary: {
     totalRows: number;
     validCount: number;
@@ -39,6 +62,22 @@ interface ImportResponse {
   };
   rows: ImportRowPreview[];
 }
+
+const CRM_FIELD_OPTIONS: Array<{ key: CrmFieldKey; label: string; required?: boolean; adminOnly?: boolean }> = [
+  { key: 'businessName', label: 'Business Name', required: true },
+  { key: 'phone', label: 'Phone Number', required: true },
+  { key: 'contactPerson', label: 'Contact Person' },
+  { key: 'email', label: 'Email' },
+  { key: 'businessLocation', label: 'Location / City' },
+  { key: 'leadSource', label: 'Lead Source' },
+  { key: 'serviceRequired', label: 'Service Required' },
+  { key: 'estimatedBudget', label: 'Estimated Budget' },
+  { key: 'initialNotes', label: 'Notes / Remarks' },
+  { key: 'websiteUrl', label: 'Website URL' },
+  { key: 'businessCategory', label: 'Category / Industry' },
+  { key: 'nextFollowUpAt', label: 'Next Follow-up Date' },
+  { key: 'assignedToInput', label: 'Assigned Employee', adminOnly: true },
+];
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -68,17 +107,32 @@ export function ImportLeadsModal({
   const [fileName, setFileName] = useState('');
   const [fileBase64, setFileBase64] = useState('');
   const [preview, setPreview] = useState<ImportResponse | null>(null);
+  const [mapping, setMapping] = useState<ColumnMapping>({});
+  const [mapperOpen, setMapperOpen] = useState(true);
+  const [includeExtraColumnsAsNotes, setIncludeExtraColumnsAsNotes] = useState(true);
   const [overrideDuplicates, setOverrideDuplicates] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
 
   const previewMutation = useMutation({
-    mutationFn: (payload: { fileName: string; fileBase64: string }) =>
+    mutationFn: (payload: {
+      fileName: string;
+      fileBase64: string;
+      columnMapping?: ColumnMapping;
+      includeExtra?: boolean;
+    }) =>
       apiFetch<ImportResponse>('/api/leads/import', {
         method: 'POST',
-        body: JSON.stringify({ ...payload, dryRun: true }),
+        body: JSON.stringify({
+          fileName: payload.fileName,
+          fileBase64: payload.fileBase64,
+          dryRun: true,
+          columnMapping: payload.columnMapping,
+          includeExtraColumnsAsNotes: payload.includeExtra ?? includeExtraColumnsAsNotes,
+        }),
       }),
     onSuccess: (data) => {
       setPreview(data);
+      if (data.mapping) setMapping(data.mapping);
     },
     onError: (err) => {
       setPreview(null);
@@ -94,6 +148,8 @@ export function ImportLeadsModal({
           fileName,
           fileBase64,
           dryRun: false,
+          columnMapping: mapping,
+          includeExtraColumnsAsNotes,
           overrideDuplicates: isAdmin ? overrideDuplicates : false,
           duplicateOverrideReason:
             isAdmin && overrideDuplicates ? overrideReason.trim() : undefined,
@@ -124,6 +180,7 @@ export function ImportLeadsModal({
     setFileName('');
     setFileBase64('');
     setPreview(null);
+    setMapping({});
     setOverrideDuplicates(false);
     setOverrideReason('');
     onClose();
@@ -134,23 +191,55 @@ export function ImportLeadsModal({
     const base64 = await fileToBase64(file);
     setFileName(file.name);
     setFileBase64(base64);
+    setMapping({});
     setOverrideDuplicates(false);
     setOverrideReason('');
     previewMutation.mutate({ fileName: file.name, fileBase64: base64 });
+  };
+
+  const handleMappingChange = (field: CrmFieldKey, colIndexStr: string) => {
+    const nextVal = colIndexStr === '' ? null : Number(colIndexStr);
+    const nextMapping: ColumnMapping = { ...mapping, [field]: nextVal };
+    setMapping(nextMapping);
+    if (fileName && fileBase64) {
+      previewMutation.mutate({
+        fileName,
+        fileBase64,
+        columnMapping: nextMapping,
+        includeExtra: includeExtraColumnsAsNotes,
+      });
+    }
+  };
+
+  const handleExtraToggle = (checked: boolean) => {
+    setIncludeExtraColumnsAsNotes(checked);
+    if (fileName && fileBase64) {
+      previewMutation.mutate({
+        fileName,
+        fileBase64,
+        columnMapping: mapping,
+        includeExtra: checked,
+      });
+    }
   };
 
   const importableCount = preview
     ? preview.summary.validCount + (isAdmin && overrideDuplicates ? preview.summary.duplicateCount : 0)
     : 0;
 
+  const headers = preview?.headers ?? [];
+  const sampleRow = preview?.sampleRows?.[0] ?? [];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#17231D]/55 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#17231D]/55 p-3 sm:p-4">
       <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-[#E3E8E5] bg-white shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#E3E8E5] bg-white px-6 py-4">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#E3E8E5] bg-white px-5 py-4 sm:px-6">
           <div>
-            <h2 className="text-lg font-bold text-[#17231D]">Bulk Import Leads (CSV / Excel)</h2>
+            <h2 className="text-lg font-bold text-[#17231D]">
+              Smart Import Leads (Any Excel / CSV Format)
+            </h2>
             <p className="text-xs text-[#718078]">
-              Upload `.xlsx` or `.csv` to auto-assign `TL-00001` IDs and run duplicate checks before saving.
+              Upload any `.xlsx`, `.xls`, `.csv`, or `.tsv` — columns are auto-detected and can be adjusted below.
             </p>
           </div>
           <button
@@ -161,17 +250,18 @@ export function ImportLeadsModal({
           </button>
         </div>
 
-        <div className="space-y-5 p-6">
-          {/* Step 1: Template download */}
+        <div className="space-y-5 p-5 sm:p-6">
+          {/* Optional Template Bar */}
           <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#E3E8E5] bg-[#F7F8F7] p-4 sm:flex-row sm:items-center">
             <div className="text-xs">
-              <p className="font-bold text-[#17231D]">Step 1: Use Standard Columns (Up to 500 leads/file)</p>
+              <p className="font-bold text-[#17231D]">
+                Upload Any Existing Excel / Google Sheet (Up to 500 leads/file)
+              </p>
               <p className="mt-0.5 text-[#718078]">
-                Required columns: <span className="font-semibold text-[#17231D]">Business Name</span> and{' '}
-                <span className="font-semibold text-[#17231D]">Phone Number</span>. Optional: Contact Person, Email, Source, Service, Budget, Notes.
+                No strict format required! We auto-detect Business, Phone, Email, City, Source, Service, and Notes.
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() =>
@@ -180,10 +270,10 @@ export function ImportLeadsModal({
                     'techlifa-leads-import-template.csv'
                   )
                 }
-                className="btn-secondary py-1.5 text-xs"
+                className="btn-secondary min-h-[34px] py-1 text-xs"
               >
                 <Download className="h-3.5 w-3.5" />
-                CSV Template
+                Sample CSV
               </button>
               <button
                 type="button"
@@ -193,36 +283,99 @@ export function ImportLeadsModal({
                     'techlifa-leads-import-template.xlsx'
                   )
                 }
-                className="btn-secondary py-1.5 text-xs"
+                className="btn-secondary min-h-[34px] py-1 text-xs"
               >
                 <FileSpreadsheet className="h-3.5 w-3.5" />
-                Excel Template
+                Sample Excel
               </button>
             </div>
           </div>
 
-          {/* Step 2: File Picker */}
-          <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#145C43]/35 bg-[#0B3D2E]/[0.02] px-6 py-8 text-center hover:border-[#145C43]">
+          {/* File Picker */}
+          <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#145C43]/35 bg-[#0B3D2E]/[0.02] px-6 py-7 text-center hover:border-[#145C43]">
             <Upload className="h-8 w-8 text-[#145C43]" />
             <p className="mt-2 text-sm font-semibold text-[#17231D]">
-              {fileName ? `Selected: ${fileName}` : 'Click to choose a .xlsx or .csv file'}
+              {fileName ? `Selected: ${fileName}` : 'Click to upload any .xlsx, .xls, or .csv file'}
             </p>
             <p className="mt-0.5 text-xs text-[#718078]">
               {previewMutation.isPending
-                ? 'Validating rows and checking duplicates...'
-                : 'Your file will be validated before anything is saved to Firestore.'}
+                ? 'Analyzing columns and checking duplicates...'
+                : 'Preview and map columns before anything is saved to Firestore.'}
             </p>
             <input
               type="file"
-              accept=".csv,.xlsx"
+              accept=".csv,.xlsx,.xls,.xlsm,.ods,.tsv,.txt"
               className="hidden"
               onChange={(e) => handleFileSelected(e.target.files?.[0])}
             />
           </label>
 
-          {/* Step 3: Validation Preview */}
+          {/* Column Mapper + Preview */}
           {preview && (
             <div className="space-y-4">
+              {headers.length > 0 && (
+                <div className="rounded-xl border border-[#E3E8E5] bg-[#F7F8F7]/60">
+                  <button
+                    type="button"
+                    onClick={() => setMapperOpen((v) => !v)}
+                    className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-bold text-[#17231D]"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <SlidersHorizontal className="h-4 w-4 text-[#145C43]" />
+                      Column Mapping ({headers.length} columns found — Auto-Detected)
+                    </span>
+                    {mapperOpen ? (
+                      <ChevronUp className="h-4 w-4 text-[#718078]" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-[#718078]" />
+                    )}
+                  </button>
+
+                  {mapperOpen && (
+                    <div className="space-y-3 border-t border-[#E3E8E5] p-4">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {CRM_FIELD_OPTIONS.filter((f) => !f.adminOnly || isAdmin).map((field) => {
+                          const currentVal = mapping[field.key];
+                          return (
+                            <div key={field.key}>
+                              <label className="mb-1 block text-[11px] font-semibold text-[#17231D]">
+                                {field.label}{' '}
+                                {field.required && <span className="text-red-600">*</span>}
+                              </label>
+                              <select
+                                value={
+                                  typeof currentVal === 'number' ? String(currentVal) : ''
+                                }
+                                onChange={(e) => handleMappingChange(field.key, e.target.value)}
+                                className="input-field min-h-[34px] py-1 text-xs"
+                              >
+                                <option value="">-- Skip / Not in file --</option>
+                                {headers.map((h, idx) => (
+                                  <option key={idx} value={idx}>
+                                    {h}
+                                    {sampleRow[idx] ? ` (e.g. "${sampleRow[idx].slice(0, 20)}")` : ''}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <label className="flex items-center gap-2 pt-1 text-xs font-medium text-[#17231D]">
+                        <input
+                          type="checkbox"
+                          checked={includeExtraColumnsAsNotes}
+                          onChange={(e) => handleExtraToggle(e.target.checked)}
+                        />
+                        Save extra unmapped columns from your Excel into Lead Notes automatically
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Summary Counters */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-lg border border-[#E3E8E5] p-3">
                   <p className="text-[11px] font-semibold text-[#718078]">Total Rows</p>
@@ -243,7 +396,7 @@ export function ImportLeadsModal({
                   </p>
                 </div>
                 <div className="rounded-lg border border-red-200 bg-red-50/60 p-3">
-                  <p className="text-[11px] font-semibold text-red-700">Invalid Rows</p>
+                  <p className="text-[11px] font-semibold text-red-700">Missing Required</p>
                   <p className="mt-1 font-mono text-lg font-bold text-red-700">
                     {preview.summary.errorCount}
                   </p>

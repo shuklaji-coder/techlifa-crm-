@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
+import * as XLSX from 'xlsx';
 import { createApp } from '../src/app.js';
 import { setFirebaseForTesting } from '../src/config/firebase.js';
 import { seedCoreData, SeededUsers } from '../src/db/seedCore.js';
@@ -290,5 +291,49 @@ describe('Bulk CSV / Excel Lead Import', () => {
     expect(atharvLeads.status).toBe(200);
     expect(atharvLeads.body.items[0].created_by_name).toBe('Atharv');
     expect(atharvLeads.body.items[0].assigned_to_name).toBe('Atharv');
+  });
+
+  it('auto-detects arbitrary Excel formats with title banner, fuzzy headers, and extra columns', async () => {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Indore Google Maps Export — Dec 2026'],
+      ['Shop Title', 'Mob', 'Place', 'What they need', 'Google Rating'],
+      ['Royal Sweets & Mart', 9827011223, 'Vijay Nagar, Indore', 'Shopify Store', '4.8 Stars'],
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+    const xlsxBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+
+    const previewRes = await request(app)
+      .post('/api/leads/import')
+      .set('Authorization', `Bearer ${rohanToken}`)
+      .send({
+        fileName: 'raw-maps-export.xlsx',
+        fileBase64: xlsxBuf.toString('base64'),
+        dryRun: true,
+      });
+
+    expect(previewRes.status).toBe(200);
+    expect(previewRes.body.summary.validCount).toBe(1);
+    expect(previewRes.body.rows[0].businessName).toBe('Royal Sweets & Mart');
+    expect(previewRes.body.rows[0].serviceRequired).toBe('E-commerce Website');
+
+    const commitRes = await request(app)
+      .post('/api/leads/import')
+      .set('Authorization', `Bearer ${rohanToken}`)
+      .send({
+        fileName: 'raw-maps-export.xlsx',
+        fileBase64: xlsxBuf.toString('base64'),
+        dryRun: false,
+        columnMapping: previewRes.body.mapping,
+      });
+
+    expect(commitRes.status).toBe(201);
+    expect(commitRes.body.importedCount).toBe(1);
+
+    const searchRes = await request(app)
+      .get('/api/leads?search=Royal')
+      .set('Authorization', `Bearer ${rohanToken}`);
+    expect(searchRes.status).toBe(200);
+    expect(searchRes.body.items[0].initial_notes).toContain('Google Rating: 4.8 Stars');
   });
 });
