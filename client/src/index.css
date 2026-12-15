@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: #F7F8F7;
+    color: #17231D;
+    font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.input-field {
+  @apply w-full min-h-[38px] rounded-lg border border-[#E3E8E5] bg-white px-3 py-2 text-sm text-[#17231D] placeholder:text-[#718078]/70 transition-colors focus:border-[#145C43] focus:outline-none focus:ring-2 focus:ring-[#145C43]/15;
+}
+
+.btn-primary {
+  @apply inline-flex min-h-[38px] items-center justify-center gap-2 rounded-lg bg-[#0B3D2E] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#145C43] active:bg-[#082c21] disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn-secondary {
+  @apply inline-flex min-h-[38px] items-center justify-center gap-2 rounded-lg border border-[#E3E8E5] bg-white px-4 py-2 text-sm font-medium text-[#17231D] shadow-sm transition-colors hover:bg-[#F7F8F7] hover:border-[#cfd8d3] disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.card-surface {
+  @apply rounded-xl border border-[#E3E8E5] bg-white shadow-card;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

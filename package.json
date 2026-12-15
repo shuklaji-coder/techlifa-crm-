@@ -1,0 +1,22 @@
+{
+  "name": "techlifa-crm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Techlifa Technologies Internal Sales & Lead Management CRM",
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c emerald,yellow \"npm run dev --workspace=server\" \"npm run dev --workspace=client\"",
+    "build": "npm run build --workspace=server && npm run build --workspace=client",
+    "test": "npm test --workspace=server",
+    "seed:core": "npm run seed:core --workspace=server",
+    "seed:demo": "npm run seed:demo --workspace=server",
+    "clear:demo": "npm run clear:demo --workspace=server",
+    "start": "npm run start --workspace=server"
+  },
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+client/.env.local
+server/serviceAccountKey.json
+serviceAccountKey.json
+server/data/
+*.log
+*.tsbuildinfo
+.firebase/
