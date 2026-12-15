@@ -3,7 +3,6 @@ import express from 'express';
 import fs from 'fs';
 import helmet from 'helmet';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { env } from './config/env.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { analyticsRouter } from './routes/analyticsRoutes.js';
@@ -15,11 +14,6 @@ import { notificationRouter } from './routes/notificationRoutes.js';
 import { reportRouter } from './routes/reportRoutes.js';
 import { taskRouter } from './routes/taskRoutes.js';
 import { userRouter } from './routes/userRoutes.js';
-
-const currentDir =
-  typeof import.meta !== 'undefined' && import.meta.url
-    ? path.dirname(fileURLToPath(import.meta.url))
-    : process.cwd();
 
 export function createApp() {
   const app = express();
@@ -71,7 +65,7 @@ export function createApp() {
   app.use('/api/audit-logs', auditRouter);
 
   // Serve built frontend in self-hosted mode if present
-  const clientDist = path.resolve(currentDir, '../../client/dist');
+  const clientDist = path.resolve(__dirname, '../../client/dist');
   if (fs.existsSync(clientDist)) {
     app.use(express.static(clientDist));
     app.get('*', (req, res, next) => {

@@ -1,13 +1,7 @@
 import dotenv from 'dotenv';
 import path from 'path';
-import { fileURLToPath } from 'url';
 
-const currentDir =
-  typeof import.meta !== 'undefined' && import.meta.url
-    ? path.dirname(fileURLToPath(import.meta.url))
-    : process.cwd();
-
-dotenv.config({ path: path.resolve(currentDir, '../../../.env') });
+dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 
 export const env = {
   port: Number(process.env.PORT ?? 4000),

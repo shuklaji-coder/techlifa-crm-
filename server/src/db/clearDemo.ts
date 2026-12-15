@@ -1,5 +1,4 @@
 import { Firestore } from 'firebase-admin/firestore';
-import { pathToFileURL } from 'url';
 import { getFirestoreDb } from '../config/firebase.js';
 
 const COLLECTIONS_TO_CLEAR = [
@@ -36,8 +35,7 @@ export async function clearDemoAndResetCounters(db: Firestore): Promise<Record<s
   return counts;
 }
 
-const isCliEntry =
-  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isCliEntry = typeof require !== 'undefined' && require.main === module;
 
 if (isCliEntry) {
   const db = getFirestoreDb();

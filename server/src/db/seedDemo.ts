@@ -1,5 +1,4 @@
 import { Firestore } from 'firebase-admin/firestore';
-import { pathToFileURL } from 'url';
 import { AuthVerifier, getFirebaseAuth, getFirestoreDb } from '../config/firebase.js';
 import { PIPELINE_STAGES } from '../constants/crm.js';
 import { formatLeadCode, normalizeEmail, normalizePhone } from '../utils/normalize.js';
@@ -565,8 +564,7 @@ export async function seedDemoData(db: Firestore, auth: AuthVerifier): Promise<v
   }
 }
 
-const isCliEntry =
-  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isCliEntry = typeof require !== 'undefined' && require.main === module;
 
 if (isCliEntry) {
   const db = getFirestoreDb();
