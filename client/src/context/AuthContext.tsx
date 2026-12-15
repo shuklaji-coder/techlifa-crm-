@@ -1,5 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
 import { apiFetch } from '../lib/api';
 import { getClientAuth } from '../lib/firebase';
 import type { AuthUser, LeadMeta } from '../types/crm';
@@ -9,6 +15,7 @@ interface AuthContextValue {
   meta: LeadMeta | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -59,14 +66,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = async (email: string, password: string) => {
     const auth = getClientAuth();
     if (!auth) {
-      throw new Error(
-        'Firebase client is not configured. Copy client/.env.example to client/.env.local with your Firebase Web App keys.'
-      );
+      throw new Error('Firebase client is not configured.');
     }
 
     await signInWithEmailAndPassword(auth, email.trim(), password);
-    await loadSession();
-    await apiFetch('/api/auth/session-log', { method: 'POST' }).catch(() => undefined);
+    try {
+      await loadSession();
+      await apiFetch('/api/auth/session-log', { method: 'POST' }).catch(() => undefined);
+    } catch (err) {
+      await signOut(auth).catch(() => undefined);
+      throw err;
+    }
+  };
+
+  const loginWithGoogle = async () => {
+    const auth = getClientAuth();
+    if (!auth) {
+      throw new Error('Firebase client is not configured.');
+    }
+
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    await signInWithPopup(auth, provider);
+    try {
+      await loadSession();
+      await apiFetch('/api/auth/session-log', { method: 'POST' }).catch(() => undefined);
+    } catch (err) {
+      await signOut(auth).catch(() => undefined);
+      throw err;
+    }
   };
 
   const logout = async () => {
@@ -79,7 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, meta, isLoading, login, logout }}>
+    <AuthContext.Provider value={{ user, meta, isLoading, login, loginWithGoogle, logout }}>
       {children}
     </AuthContext.Provider>
   );

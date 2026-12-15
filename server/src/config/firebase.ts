@@ -6,7 +6,7 @@ import path from 'path';
 import { env } from './env.js';
 
 export interface AuthVerifier {
-  verifyIdToken(idToken: string): Promise<{ uid: string; email?: string }>;
+  verifyIdToken(idToken: string): Promise<{ uid: string; email?: string; email_verified?: boolean }>;
   createUser(props: {
     email: string;
     password: string;

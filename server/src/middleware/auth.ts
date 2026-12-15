@@ -58,8 +58,20 @@ export async function authenticate(
 
     let userSnap = await db.collection('users').doc(decoded.uid).get();
 
-    // Fallback lookup by normalized email if user was seeded before UID link
-    if (!userSnap.exists && decoded.email) {
+    // Lookup by linked Google UID
+    if (!userSnap.exists) {
+      const byGoogleUid = await db
+        .collection('users')
+        .where('google_uid', '==', decoded.uid)
+        .limit(1)
+        .get();
+      if (!byGoogleUid.empty) {
+        userSnap = byGoogleUid.docs[0];
+      }
+    }
+
+    // Fallback lookup by verified normalized email (supports Google Sign-In for pre-added team emails)
+    if (!userSnap.exists && decoded.email && decoded.email_verified !== false) {
       const byEmail = await db
         .collection('users')
         .where('email', '==', decoded.email.trim().toLowerCase())
@@ -67,6 +79,7 @@ export async function authenticate(
         .get();
       if (!byEmail.empty) {
         userSnap = byEmail.docs[0];
+        await userSnap.ref.update({ google_uid: decoded.uid }).catch(() => undefined);
       }
     }
 
@@ -75,7 +88,7 @@ export async function authenticate(
         new AppError(
           403,
           'USER_NOT_PROVISIONED',
-          'Your Firebase account is not provisioned in Techlifa CRM'
+          'This email is not authorized for Techlifa CRM. Ask Super Admin to grant access.'
         )
       );
       return;

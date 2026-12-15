@@ -8,6 +8,7 @@ import { MemoryAuthVerifier, MemoryFirestore } from './memoryFirestore.js';
 
 let app: ReturnType<typeof createApp>;
 let seeded: SeededUsers;
+let memAuthRef: MemoryAuthVerifier;
 
 const rohanToken = 'test-token:rohan@techlifa.com';
 const atharvToken = 'test-token:atharv@techlifa.com';
@@ -17,6 +18,7 @@ const ashwiniToken = 'test-token:ashwini@techlifa.com';
 beforeAll(async () => {
   const memDb = new MemoryFirestore();
   const memAuth = new MemoryAuthVerifier();
+  memAuthRef = memAuth;
   const db = memDb.asFirestore();
   setFirebaseForTesting(db, memAuth);
   seeded = await seedCoreData(db, memAuth);
@@ -39,6 +41,18 @@ describe('Firebase Auth Verification & Health', () => {
     expect(ok.status).toBe(200);
     expect(ok.body.user.name).toBe('Rohan Shukla');
     expect(ok.body.user.role).toBe('SUPER_ADMIN');
+
+    // Unauthorized email must be rejected with 403
+    await memAuthRef.createUser({
+      email: 'stranger@gmail.com',
+      password: 'Password123!',
+      displayName: 'Stranger',
+    });
+    const unauthEmail = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', 'Bearer test-token:stranger@gmail.com');
+    expect(unauthEmail.status).toBe(403);
+    expect(unauthEmail.body.error.code).toBe('USER_NOT_PROVISIONED');
   });
 });
 
