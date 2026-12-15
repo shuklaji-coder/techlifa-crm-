@@ -235,7 +235,7 @@ export function LoginPage() {
                     Email Address
                   </label>
                   <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-[#718078]" />
+                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#718078]" />
                     <input
                       type="email"
                       required
@@ -253,7 +253,7 @@ export function LoginPage() {
                     Password
                   </label>
                   <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-[#718078]" />
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#718078]" />
                     <input
                       type={showPassword ? 'text' : 'password'}
                       required
@@ -267,7 +267,7 @@ export function LoginPage() {
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-3 top-2.5 rounded-lg p-1.5 text-[#718078] hover:bg-[#F7F8F7] hover:text-[#17231D]"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[#718078] hover:bg-[#F7F8F7] hover:text-[#17231D]"
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
