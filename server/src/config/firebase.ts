@@ -31,7 +31,18 @@ function ensureAppInitialized(): void {
   if (getApps().length > 0) return;
 
   if (env.firebaseServiceAccountJson.trim()) {
-    const parsed = JSON.parse(env.firebaseServiceAccountJson) as ServiceAccount;
+    let raw = env.firebaseServiceAccountJson.trim();
+    if ((raw.startsWith("'") && raw.endsWith("'")) || (raw.startsWith('"') && raw.endsWith('"'))) {
+      try {
+        raw = JSON.parse(raw);
+      } catch {
+        raw = raw.slice(1, -1);
+      }
+    }
+    const parsed = JSON.parse(raw) as ServiceAccount;
+    if (parsed.privateKey && parsed.privateKey.includes('\\n')) {
+      parsed.privateKey = parsed.privateKey.replace(/\\n/g, '\n');
+    }
     initializeApp({
       credential: cert(parsed),
       projectId: parsed.projectId ?? env.firebaseProjectId,
