@@ -34,10 +34,27 @@ export async function authenticate(
 
   const idToken = header.slice('Bearer '.length).trim();
 
+  let auth;
+  let db;
   try {
-    const auth = getFirebaseAuth();
+    auth = getFirebaseAuth();
+    db = getFirestoreDb();
+  } catch (initErr) {
+    console.error('Firebase Admin init failed:', initErr);
+    next(
+      new AppError(
+        503,
+        'FIREBASE_ADMIN_NOT_CONFIGURED',
+        initErr instanceof Error
+          ? initErr.message
+          : 'Firebase Admin credentials are not configured on server'
+      )
+    );
+    return;
+  }
+
+  try {
     const decoded = await auth.verifyIdToken(idToken);
-    const db = getFirestoreDb();
 
     let userSnap = await db.collection('users').doc(decoded.uid).get();
 

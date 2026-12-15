@@ -16,7 +16,10 @@ import { reportRouter } from './routes/reportRoutes.js';
 import { taskRouter } from './routes/taskRoutes.js';
 import { userRouter } from './routes/userRoutes.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const currentDir =
+  typeof import.meta !== 'undefined' && import.meta.url
+    ? path.dirname(fileURLToPath(import.meta.url))
+    : process.cwd();
 
 export function createApp() {
   const app = express();
@@ -52,6 +55,7 @@ export function createApp() {
       status: 'ok',
       service: 'techlifa-crm-firebase-api',
       database: 'Cloud Firestore',
+      hasServiceAccountEnv: Boolean(env.firebaseServiceAccountJson.trim()),
       timezone: 'Asia/Kolkata',
     });
   });
@@ -67,7 +71,7 @@ export function createApp() {
   app.use('/api/audit-logs', auditRouter);
 
   // Serve built frontend in self-hosted mode if present
-  const clientDist = path.resolve(__dirname, '../../client/dist');
+  const clientDist = path.resolve(currentDir, '../../client/dist');
   if (fs.existsSync(clientDist)) {
     app.use(express.static(clientDist));
     app.get('*', (req, res, next) => {

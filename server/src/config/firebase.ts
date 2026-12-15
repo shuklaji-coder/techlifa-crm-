@@ -6,7 +6,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { env } from './env.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const currentDir =
+  typeof import.meta !== 'undefined' && import.meta.url
+    ? path.dirname(fileURLToPath(import.meta.url))
+    : process.cwd();
 
 export interface AuthVerifier {
   verifyIdToken(idToken: string): Promise<{ uid: string; email?: string }>;
@@ -39,9 +42,12 @@ function ensureAppInitialized(): void {
         raw = raw.slice(1, -1);
       }
     }
-    const parsed = JSON.parse(raw) as ServiceAccount;
+    const parsed = JSON.parse(raw) as ServiceAccount & { private_key?: string };
     if (parsed.privateKey && parsed.privateKey.includes('\\n')) {
       parsed.privateKey = parsed.privateKey.replace(/\\n/g, '\n');
+    }
+    if (parsed.private_key && parsed.private_key.includes('\\n')) {
+      parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
     }
     initializeApp({
       credential: cert(parsed),
@@ -53,7 +59,7 @@ function ensureAppInitialized(): void {
   if (env.firebaseServiceAccountPath.trim()) {
     const resolved = path.isAbsolute(env.firebaseServiceAccountPath)
       ? env.firebaseServiceAccountPath
-      : path.resolve(__dirname, '../../..', env.firebaseServiceAccountPath);
+      : path.resolve(currentDir, '../../..', env.firebaseServiceAccountPath);
     if (fs.existsSync(resolved)) {
       const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8')) as ServiceAccount;
       initializeApp({
