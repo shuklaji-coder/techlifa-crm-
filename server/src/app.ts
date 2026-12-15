@@ -26,9 +26,22 @@ export function createApp() {
       contentSecurityPolicy: false,
     })
   );
+  const allowedOrigins = new Set(
+    env.clientOrigin
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  if (process.env.VERCEL_URL) {
+    allowedOrigins.add(`https://${process.env.VERCEL_URL}`);
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    allowedOrigins.add(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+  }
+
   app.use(
     cors({
-      origin: env.clientOrigin.split(',').map((s) => s.trim()),
+      origin: Array.from(allowedOrigins),
       credentials: true,
     })
   );
