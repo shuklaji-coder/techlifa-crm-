@@ -2,7 +2,7 @@
   "name": "@techlifa/server",
   "version": "1.0.0",
   "private": true,
-  "main": "dist/vercel.js",
+  "main": "dist/app.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
