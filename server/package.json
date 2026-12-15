@@ -14,7 +14,7 @@
     "clear:demo": "tsx src/db/clearDemo.ts"
   },
   "engines": {
-    "node": "20"
+    "node": "26.x"
   },
   "dependencies": {
     "cors": "^2.8.5",
