@@ -547,7 +547,7 @@ export async function updateLead(
     contact_person:
       input.contactPerson !== undefined ? input.contactPerson?.trim() || null : existing.contact_person,
     phone: nextPhone.trim(),
-    normalized_phone: normalizePhone(nextPhone),
+    normalized_phone: normalizePhone(nextPhone).length >= 7 ? normalizePhone(nextPhone) : '',
     email: nextEmail ? nextEmail.trim() : null,
     normalized_email: normalizeEmail(nextEmail),
     website_url:

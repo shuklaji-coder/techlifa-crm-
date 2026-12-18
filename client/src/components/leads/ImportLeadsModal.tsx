@@ -63,9 +63,9 @@ interface ImportResponse {
   rows: ImportRowPreview[];
 }
 
-const CRM_FIELD_OPTIONS: Array<{ key: CrmFieldKey; label: string; required?: boolean; adminOnly?: boolean }> = [
-  { key: 'businessName', label: 'Business Name', required: true },
-  { key: 'phone', label: 'Phone Number', required: true },
+const CRM_FIELD_OPTIONS: Array<{ key: CrmFieldKey; label: string; adminOnly?: boolean }> = [
+  { key: 'businessName', label: 'Business Name' },
+  { key: 'phone', label: 'Phone Number' },
   { key: 'contactPerson', label: 'Contact Person' },
   { key: 'email', label: 'Email' },
   { key: 'businessLocation', label: 'Location / City' },
@@ -300,7 +300,7 @@ export function ImportLeadsModal({
             <p className="mt-0.5 text-xs text-[#718078]">
               {previewMutation.isPending
                 ? 'Analyzing columns and checking duplicates...'
-                : 'Preview and map columns before anything is saved to Firestore.'}
+                : 'Even if phone or other details are missing, every lead row will be imported.'}
             </p>
             <input
               type="file"
@@ -339,8 +339,7 @@ export function ImportLeadsModal({
                           return (
                             <div key={field.key}>
                               <label className="mb-1 block text-[11px] font-semibold text-[#17231D]">
-                                {field.label}{' '}
-                                {field.required && <span className="text-red-600">*</span>}
+                                {field.label}
                               </label>
                               <select
                                 value={
@@ -396,7 +395,7 @@ export function ImportLeadsModal({
                   </p>
                 </div>
                 <div className="rounded-lg border border-red-200 bg-red-50/60 p-3">
-                  <p className="text-[11px] font-semibold text-red-700">Missing Required</p>
+                  <p className="text-[11px] font-semibold text-red-700">Skipped Errors</p>
                   <p className="mt-1 font-mono text-lg font-bold text-red-700">
                     {preview.summary.errorCount}
                   </p>

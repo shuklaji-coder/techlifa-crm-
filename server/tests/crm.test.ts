@@ -270,7 +270,7 @@ describe('Bulk CSV / Excel Lead Import', () => {
       'Duplicate Existing,Dup Person,9826099999,dup@test.in,LinkedIn,Web Application,50000,',
       'Malwa Textiles,Ritu Goyal,+91 91234 56789,ritu@malwatextiles.in,Instagram,E-commerce Website,125000,',
       'Intra File Dup,Same Phone,09123456789,other@malwa.in,Facebook,Business Website,40000,',
-      'Bad Lead Row,No Phone,,nophone@bad.in,Other,Other,10000,',
+      'Incomplete Lead Row,No Phone,,nophone@lead.in,Other,Other,10000,',
     ].join('\r\n');
 
     const fileBase64 = Buffer.from(csvContent, 'utf8').toString('base64');
@@ -284,9 +284,9 @@ describe('Bulk CSV / Excel Lead Import', () => {
     expect(previewRes.status).toBe(200);
     expect(previewRes.body.summary).toEqual({
       totalRows: 5,
-      validCount: 2,
+      validCount: 3,
       duplicateCount: 2,
-      errorCount: 1,
+      errorCount: 0,
     });
 
     // Commit import as Atharv (even though row 1 had rohan@techlifa.com, employee ownership must stay Atharv!)
@@ -296,8 +296,8 @@ describe('Bulk CSV / Excel Lead Import', () => {
       .send({ fileName: 'batch.csv', fileBase64, dryRun: false });
 
     expect(commitRes.status).toBe(201);
-    expect(commitRes.body.importedCount).toBe(2);
-    expect(commitRes.body.leadCodes).toEqual(['TL-00003', 'TL-00004']);
+    expect(commitRes.body.importedCount).toBe(3);
+    expect(commitRes.body.leadCodes).toEqual(['TL-00003', 'TL-00004', 'TL-00005']);
 
     const atharvLeads = await request(app)
       .get('/api/leads?search=Bhopal')
@@ -349,5 +349,32 @@ describe('Bulk CSV / Excel Lead Import', () => {
       .set('Authorization', `Bearer ${rohanToken}`);
     expect(searchRes.status).toBe(200);
     expect(searchRes.body.items[0].initial_notes).toContain('Google Rating: 4.8 Stars');
+  });
+
+  it('imports leads even when Business Name, Phone, or Email are missing or N/A without false duplicates', async () => {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Business Name', 'Phone', 'Email', 'Location'],
+      ['', 'N/A', 'contact1@studio.in', 'Indore'],
+      ['', '', '-', 'Bhopal'],
+      ['Only Name Cafe', '', 'N/A', ''],
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+    const xlsxBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+
+    const commitRes = await request(app)
+      .post('/api/leads/import')
+      .set('Authorization', `Bearer ${rohanToken}`)
+      .send({
+        fileName: 'incomplete-leads.xlsx',
+        fileBase64: xlsxBuf.toString('base64'),
+        dryRun: false,
+      });
+
+    expect(commitRes.status).toBe(201);
+    expect(commitRes.body.importedCount).toBe(3);
+    expect(commitRes.body.rows[0].businessName).toBe('contact1');
+    expect(commitRes.body.rows[1].businessName).toBe('Lead (Bhopal)');
+    expect(commitRes.body.rows[2].businessName).toBe('Only Name Cafe');
   });
 });

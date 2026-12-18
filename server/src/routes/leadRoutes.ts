@@ -259,7 +259,7 @@ leadRouter.get(
 const updateLeadSchema = z.object({
   businessName: z.string().trim().min(2).optional(),
   contactPerson: z.string().trim().optional().nullable(),
-  phone: z.string().trim().min(7).optional(),
+  phone: z.string().trim().min(7).optional().or(z.literal('')),
   email: z.string().trim().email().optional().nullable().or(z.literal('')),
   websiteUrl: z.string().trim().optional().nullable(),
   businessCategory: z.string().trim().optional().nullable(),

@@ -264,26 +264,34 @@ export function LeadDetailPage() {
                 <div className="flex-1">
                   <dt className="text-xs text-[#718078]">Phone</dt>
                   <dd className="flex flex-wrap items-center gap-2 font-mono font-semibold text-[#17231D]">
-                    <span>{lead.phone}</span>
-                    <a
-                      href={`tel:${lead.phone}`}
-                      className="rounded border border-[#E3E8E5] bg-[#F7F8F7] px-2 py-0.5 font-sans text-[11px] font-semibold text-[#0B3D2E] hover:bg-white"
-                    >
-                      Call
-                    </a>
-                    <a
-                      href={`https://wa.me/${
-                        lead.phone.replace(/\D/g, '').length === 10
-                          ? `91${lead.phone.replace(/\D/g, '')}`
-                          : lead.phone.replace(/\D/g, '')
-                      }`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-sans text-[11px] font-semibold text-[#145C43] hover:bg-emerald-100"
-                    >
-                      <MessageCircle className="h-3 w-3" />
-                      WhatsApp
-                    </a>
+                    {lead.phone ? (
+                      <>
+                        <span>{lead.phone}</span>
+                        <a
+                          href={`tel:${lead.phone}`}
+                          className="rounded border border-[#E3E8E5] bg-[#F7F8F7] px-2 py-0.5 font-sans text-[11px] font-semibold text-[#0B3D2E] hover:bg-white"
+                        >
+                          Call
+                        </a>
+                        <a
+                          href={`https://wa.me/${
+                            lead.phone.replace(/\D/g, '').length === 10
+                              ? `91${lead.phone.replace(/\D/g, '')}`
+                              : lead.phone.replace(/\D/g, '')
+                          }`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-sans text-[11px] font-semibold text-[#145C43] hover:bg-emerald-100"
+                        >
+                          <MessageCircle className="h-3 w-3" />
+                          WhatsApp
+                        </a>
+                      </>
+                    ) : (
+                      <span className="font-sans text-xs font-normal italic text-[#718078]">
+                        Not provided
+                      </span>
+                    )}
                   </dd>
                 </div>
               </div>

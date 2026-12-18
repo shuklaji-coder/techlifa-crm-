@@ -444,22 +444,28 @@ export function LeadsPage() {
 
                 <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E3E8E5] pt-3">
                   <div className="flex items-center gap-1.5">
-                    <a
-                      href={`tel:${lead.phone}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#E3E8E5] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0B3D2E] hover:bg-[#F7F8F7]"
-                    >
-                      <Phone className="h-3.5 w-3.5" />
-                      Call
-                    </a>
-                    <a
-                      href={toWhatsAppUrl(lead.phone)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-[#145C43] hover:bg-emerald-100"
-                    >
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      WA
-                    </a>
+                    {lead.phone ? (
+                      <>
+                        <a
+                          href={`tel:${lead.phone}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E3E8E5] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0B3D2E] hover:bg-[#F7F8F7]"
+                        >
+                          <Phone className="h-3.5 w-3.5" />
+                          Call
+                        </a>
+                        <a
+                          href={toWhatsAppUrl(lead.phone)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-[#145C43] hover:bg-emerald-100"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          WA
+                        </a>
+                      </>
+                    ) : (
+                      <span className="text-[11px] italic text-[#718078]">No phone</span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -569,9 +575,13 @@ export function LeadsPage() {
                       </td>
                       <td className="px-3 py-3 text-[#17231D]">{lead.contact_person ?? '—'}</td>
                       <td className="px-3 py-3 font-mono text-[#17231D]">
-                        <a href={`tel:${lead.phone}`} className="hover:text-[#145C43] hover:underline">
-                          {lead.phone}
-                        </a>
+                        {lead.phone ? (
+                          <a href={`tel:${lead.phone}`} className="hover:text-[#145C43] hover:underline">
+                            {lead.phone}
+                          </a>
+                        ) : (
+                          <span className="text-[#718078]">—</span>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-[#718078]">{lead.lead_source}</td>
                       <td className="px-3 py-3 font-medium text-[#17231D]">{lead.created_by_name}</td>

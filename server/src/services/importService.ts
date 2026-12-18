@@ -455,6 +455,13 @@ export async function parseAnySpreadsheet(
   return { headers, dataRows };
 }
 
+function cleanPlaceholder(val: string | null | undefined): string {
+  if (!val) return '';
+  const trimmed = val.trim();
+  if (/^(n\/a|na|none|nil|null|-|--|—|\.+)$/i.test(trimmed)) return '';
+  return trimmed;
+}
+
 function buildRowsFromMapping(
   headers: string[],
   dataRows: string[][],
@@ -468,15 +475,19 @@ function buildRowsFromMapping(
   const getCell = (row: string[], field: CrmImportField): string => {
     const idx = mapping[field];
     if (typeof idx !== 'number' || idx < 0 || idx >= row.length) return '';
-    return (row[idx] ?? '').trim();
+    return cleanPlaceholder(row[idx]);
   };
 
   return dataRows.map((row, idx) => {
+    const rowNumber = idx + 2;
     const contactPerson = getCell(row, 'contactPerson') || null;
     const rawBusiness = getCell(row, 'businessName');
-    const businessName = rawBusiness || contactPerson || '';
     const phone = normalizePhoneCell(getCell(row, 'phone'));
-    const email = getCell(row, 'email') || null;
+    const rawEmail = getCell(row, 'email');
+    const email = rawEmail && rawEmail.includes('@') ? rawEmail : null;
+    const websiteUrl = getCell(row, 'websiteUrl') || null;
+    const businessCategory = getCell(row, 'businessCategory') || null;
+    const businessLocation = getCell(row, 'businessLocation') || null;
     const rawSource = getCell(row, 'leadSource');
     const rawService = getCell(row, 'serviceRequired');
     const rawBudget = getCell(row, 'estimatedBudget').replace(/[^0-9.]/g, '');
@@ -505,7 +516,7 @@ function buildRowsFromMapping(
       const extras: string[] = [];
       for (let c = 0; c < headers.length; c++) {
         if (mappedIndices.has(c)) continue;
-        const val = (row[c] ?? '').trim();
+        const val = cleanPlaceholder(row[c]);
         if (val) extras.push(`${headers[c]}: ${val}`);
       }
       if (extras.length > 0) {
@@ -513,15 +524,24 @@ function buildRowsFromMapping(
       }
     }
 
+    const businessName =
+      rawBusiness ||
+      contactPerson ||
+      (email ? email.split('@')[0] : '') ||
+      (websiteUrl ? websiteUrl.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0] : '') ||
+      (phone ? `Lead ${phone}` : '') ||
+      (businessLocation ? `Lead (${businessLocation})` : '') ||
+      `Unnamed Lead (Row ${rowNumber})`;
+
     return {
-      rowNumber: idx + 2,
+      rowNumber,
       businessName,
       contactPerson,
       phone,
       email,
-      websiteUrl: getCell(row, 'websiteUrl') || null,
-      businessCategory: getCell(row, 'businessCategory') || null,
-      businessLocation: getCell(row, 'businessLocation') || null,
+      websiteUrl,
+      businessCategory,
+      businessLocation,
       leadSource: matchedSource,
       serviceRequired: matchedService,
       estimatedBudget: Number(rawBudget || 0) || 0,
@@ -620,44 +640,16 @@ export async function processBulkLeadImport(
       }
     }
 
-    if (row.businessName.trim().length < 2) {
-      evaluations.push({
-        rowNumber: row.rowNumber,
-        businessName: row.businessName || '(Missing)',
-        phone: row.phone,
-        email: row.email,
-        leadSource: row.leadSource,
-        serviceRequired: row.serviceRequired,
-        estimatedBudget: row.estimatedBudget,
-        assignedToName: assigneeName,
-        status: 'ERROR',
-        message: 'Business Name is missing (map Business Name column)',
-      });
-      continue;
-    }
-
-    if (normPhone.length < 7) {
-      evaluations.push({
-        rowNumber: row.rowNumber,
-        businessName: row.businessName,
-        phone: row.phone || '(Missing)',
-        email: row.email,
-        leadSource: row.leadSource,
-        serviceRequired: row.serviceRequired,
-        estimatedBudget: row.estimatedBudget,
-        assignedToName: assigneeName,
-        status: 'ERROR',
-        message: 'Phone Number is missing or < 7 digits (map Phone column)',
-      });
-      continue;
-    }
+    const hasUsablePhone = normPhone.length >= 7;
 
     const isExistingDup =
-      existingPhones.has(normPhone) || (normEmail !== null && existingEmails.has(normEmail));
+      (hasUsablePhone && existingPhones.has(normPhone)) ||
+      (normEmail !== null && existingEmails.has(normEmail));
     const isIntraFileDup =
-      seenBatchPhones.has(normPhone) || (normEmail !== null && seenBatchEmails.has(normEmail));
+      (hasUsablePhone && seenBatchPhones.has(normPhone)) ||
+      (normEmail !== null && seenBatchEmails.has(normEmail));
 
-    seenBatchPhones.add(normPhone);
+    if (hasUsablePhone) seenBatchPhones.add(normPhone);
     if (normEmail) seenBatchEmails.add(normEmail);
 
     if (isExistingDup || isIntraFileDup) {
@@ -668,7 +660,7 @@ export async function processBulkLeadImport(
       evaluations.push({
         rowNumber: row.rowNumber,
         businessName: row.businessName,
-        phone: row.phone,
+        phone: row.phone || '—',
         email: row.email,
         leadSource: row.leadSource,
         serviceRequired: row.serviceRequired,
@@ -684,17 +676,23 @@ export async function processBulkLeadImport(
       continue;
     }
 
+    const readyNote = !hasUsablePhone
+      ? 'Ready (missing phone)'
+      : row.businessName.startsWith('Unnamed Lead')
+        ? 'Ready (missing business name)'
+        : 'Ready to import';
+
     evaluations.push({
       rowNumber: row.rowNumber,
       businessName: row.businessName,
-      phone: row.phone,
+      phone: row.phone || '—',
       email: row.email,
       leadSource: row.leadSource,
       serviceRequired: row.serviceRequired,
       estimatedBudget: row.estimatedBudget,
       assignedToName: assigneeName,
       status: 'VALID',
-      message: 'Ready to import',
+      message: readyNote,
     });
     rowsToInsert.push({ row, assigneeId, assigneeName, isDuplicate: false });
   }
@@ -753,7 +751,7 @@ export async function processBulkLeadImport(
         business_name: row.businessName.trim(),
         contact_person: row.contactPerson,
         phone: row.phone.trim(),
-        normalized_phone: normalizePhone(row.phone),
+        normalized_phone: normalizePhone(row.phone).length >= 7 ? normalizePhone(row.phone) : '',
         email: row.email,
         normalized_email: normalizeEmail(row.email),
         website_url: row.websiteUrl,
